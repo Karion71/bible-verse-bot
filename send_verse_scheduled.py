@@ -59,6 +59,18 @@ def send_telegram_message(chat_id, text):
         raise RuntimeError(f"텔레그램 전송 실패 (chat_id={chat_id}): {result}")
 
 
+def send_telegram_photo(chat_id, photo, caption=None):
+    url = f"https://api.telegram.org/bot{BOT_TOKEN}/sendPhoto"
+    data = {"chat_id": chat_id}
+    if caption:
+        data["caption"] = caption
+    resp = requests.post(url, data=data, files={"photo": ("card.jpg", photo, "image/jpeg")}, timeout=60)
+    resp.raise_for_status()
+    result = resp.json()
+    if not result.get("ok"):
+        raise RuntimeError(f"텔레그램 사진 전송 실패 (chat_id={chat_id}): {result}")
+
+
 def main():
     verses = fetch_verses()
     today = today_kst()
@@ -67,14 +79,28 @@ def main():
     verse = verses[idx]
 
     today_str = today.strftime("%Y-%m-%d")
+    quote_text = f"<생명의 어록>\n\"{verse['quote']}\"" if verse["quote"] else ""
     message = f"[오늘의 성구] {today_str}\n\n{verse['title']}\n{verse['content']}"
-    if verse["quote"]:
-        message += f"\n\n<생명의 어록>\n\"{verse['quote']}\""
+    if quote_text:
+        message += f"\n\n{quote_text}"
+
+    photo, caption = None, None
+    try:
+        from card import render_card
+
+        photo, truncated = render_card(verse, today, idx, len(verses))
+        # 어록이 길어 카드에서 일부가 생략된 날에만 전문을 사진 설명으로 함께 보낸다.
+        caption = quote_text if truncated else None
+    except Exception as e:
+        print(f"카드 이미지 생성 실패, 텍스트로 대신 전송합니다: {e!r}")
 
     errors = []
     for chat_id in CHAT_IDS:
         try:
-            send_telegram_message(chat_id, message)
+            if photo:
+                send_telegram_photo(chat_id, photo, caption)
+            else:
+                send_telegram_message(chat_id, message)
             print(f"전송 완료 (chat_id={chat_id}, index={idx}): {verse['title']}")
         except Exception as e:
             errors.append(str(e))
