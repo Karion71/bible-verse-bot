@@ -76,3 +76,13 @@ python test_send.py
 | `.env` | 방식 B용 로컬 설정값 (토큰 등, git에 올리지 않음) |
 | `.github/workflows/daily-verse.yml` | 방식 A용 GitHub Actions 예약 실행 정의 |
 | `state.json` | 방식 B의 "다음에 보낼 순서" 기록 (git에 올리지 않음) |
+
+## 지역장 아침 브리핑 (NoticeBot 메모 창)
+
+`send_notice.py` + `.github/workflows/send-notice.yml`. 성구 전송과는 별개입니다.
+
+- 매일 아침 Claude가 브리핑 글을 만들어 `repository_dispatch`(`event_type: send-notice`, `client_payload.text`)로 보내면, 워크플로우가 그 글을 NoticeBot 메모 창으로 전송합니다.
+- 필요한 시크릿
+  - `NOTICE_CHAT_ID`: 메모 창의 chat_id (필수)
+  - `NOTICE_BOT_TOKEN`: NoticeBot 토큰. 성구 봇과 같은 봇이면 생략 가능(`TELEGRAM_BOT_TOKEN` 사용)
+- 테스트: Actions 탭 → "Send notice (지역장 브리핑)" → Run workflow
