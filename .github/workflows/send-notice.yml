@@ -1,0 +1,42 @@
+name: Send notice (지역장 브리핑)
+
+# 매일 아침 Claude가 브리핑 글을 만들어 아래 이벤트로 보낸다.
+#   POST /repos/Karion71/bible-verse-bot/dispatches
+#   {"event_type": "send-notice", "client_payload": {"text": "..."}}
+# 받은 글은 NoticeBot 메모 창(NOTICE_CHAT_ID)으로만 간다. 성구 단톡방과는 별개다.
+on:
+  repository_dispatch:
+    types: [send-notice]
+  workflow_dispatch:
+    inputs:
+      text:
+        description: "보낼 내용(테스트용)"
+        required: true
+        default: "NoticeBot 연결 테스트입니다"
+
+concurrency:
+  group: send-notice
+  cancel-in-progress: false
+
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: pip install requests
+
+      - name: Send notice
+        env:
+          NOTICE_BOT_TOKEN: ${{ secrets.NOTICE_BOT_TOKEN }}
+          NOTICE_CHAT_ID: ${{ secrets.NOTICE_CHAT_ID }}
+          # NoticeBot이 성구 봇과 같은 봇이면 NOTICE_BOT_TOKEN 없이 이 토큰을 쓴다
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          # 글 내용은 env로만 넘긴다(스크립트에 직접 끼워 넣지 않음)
+          NOTICE_TEXT: ${{ github.event.client_payload.text || github.event.inputs.text }}
+        run: python send_notice.py
