@@ -50,25 +50,68 @@ def fetch_verses():
     return verses
 
 
+def _telegram_post(method, data, files=None, timeout=20):
+    """텔레그램 API를 호출하고 응답 JSON을 돌려준다(400 오류도 내용을 읽기 위해 raise 하지 않음)."""
+    url = f"https://api.telegram.org/bot{BOT_TOKEN}/{method}"
+    resp = requests.post(url, data=data, files=files, timeout=timeout)
+    try:
+        return resp.json()
+    except ValueError:
+        resp.raise_for_status()
+        raise
+
+
 def send_telegram_message(chat_id, text):
-    url = f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage"
-    resp = requests.post(url, data={"chat_id": chat_id, "text": text}, timeout=20)
-    resp.raise_for_status()
-    result = resp.json()
+    result = _telegram_post("sendMessage", {"chat_id": chat_id, "text": text})
     if not result.get("ok"):
-        raise RuntimeError(f"텔레그램 전송 실패 (chat_id={chat_id}): {result}")
+        raise TelegramError(chat_id, result)
 
 
 def send_telegram_photo(chat_id, photo, caption=None):
-    url = f"https://api.telegram.org/bot{BOT_TOKEN}/sendPhoto"
     data = {"chat_id": chat_id}
     if caption:
         data["caption"] = caption
-    resp = requests.post(url, data=data, files={"photo": ("card.jpg", photo, "image/jpeg")}, timeout=60)
-    resp.raise_for_status()
-    result = resp.json()
+    result = _telegram_post(
+        "sendPhoto", data, files={"photo": ("card.jpg", photo, "image/jpeg")}, timeout=60
+    )
     if not result.get("ok"):
-        raise RuntimeError(f"텔레그램 사진 전송 실패 (chat_id={chat_id}): {result}")
+        raise TelegramError(chat_id, result)
+
+
+class TelegramError(RuntimeError):
+    def __init__(self, chat_id, result):
+        self.chat_id = chat_id
+        self.result = result
+        self.migrate_to = (result.get("parameters") or {}).get("migrate_to_chat_id")
+        super().__init__(f"텔레그램 전송 실패 (chat_id={chat_id}): {result}")
+
+
+def send_to_chat(chat_id, photo, caption, message):
+    """한 채팅방에 보낸다.
+
+    - 그룹이 슈퍼그룹으로 바뀌어 chat_id가 달라졌으면 새 id로 다시 보낸다.
+    - 사진 전송이 막힌 방(사진 권한 없음 등)이면 텍스트로 대신 보낸다.
+    """
+    try:
+        if photo:
+            try:
+                send_telegram_photo(chat_id, photo, caption)
+                return chat_id
+            except TelegramError as e:
+                if e.migrate_to:
+                    raise
+                print(f"사진 전송 실패, 텍스트로 대신 보냅니다 (chat_id={chat_id}): {e.result}")
+        send_telegram_message(chat_id, message)
+        return chat_id
+    except TelegramError as e:
+        if not e.migrate_to:
+            raise
+        new_id = str(e.migrate_to)
+        print(
+            f"chat_id {chat_id} 그룹이 슈퍼그룹으로 바뀌어 새 id {new_id}로 다시 보냅니다. "
+            f"TELEGRAM_CHAT_ID 시크릿의 {chat_id}를 {new_id}로 바꿔 주세요."
+        )
+        return send_to_chat(new_id, photo, caption, message)
 
 
 def main():
@@ -97,11 +140,8 @@ def main():
     errors = []
     for chat_id in CHAT_IDS:
         try:
-            if photo:
-                send_telegram_photo(chat_id, photo, caption)
-            else:
-                send_telegram_message(chat_id, message)
-            print(f"전송 완료 (chat_id={chat_id}, index={idx}): {verse['title']}")
+            sent_id = send_to_chat(chat_id, photo, caption, message)
+            print(f"전송 완료 (chat_id={sent_id}, index={idx}): {verse['title']}")
         except Exception as e:
             errors.append(str(e))
             print(f"전송 실패 (chat_id={chat_id}): {e}")
