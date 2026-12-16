@@ -9,6 +9,7 @@ import csv
 import io
 import os
 from datetime import date, datetime
+import time
 from zoneinfo import ZoneInfo
 
 import requests
@@ -19,6 +20,10 @@ BOT_TOKEN = os.environ["TELEGRAM_BOT_TOKEN"]
 # 여러 그룹에 보내려면 TELEGRAM_CHAT_ID 값에 쉼표로 구분해서 여러 chat_id를 넣는다.
 # 예: -1003998809133,-1003775402640
 CHAT_IDS = [c.strip() for c in os.environ["TELEGRAM_CHAT_ID"].split(",") if c.strip()]
+# 수동 실행에서 특정 방에만 다시 보내고 싶을 때(예: 오늘 전송이 실패한 방) 쉼표로 chat_id를 넣는다.
+ONLY_CHAT_IDS = [c.strip() for c in os.environ.get("ONLY_CHAT_IDS", "").split(",") if c.strip()]
+if ONLY_CHAT_IDS:
+    CHAT_IDS = ONLY_CHAT_IDS
 SHEET_ID = os.environ["GOOGLE_SHEET_ID"]
 SHEET_GID = os.environ.get("GOOGLE_SHEET_GID", "0")
 # 이 날짜를 1번째(순서상 첫 줄) 성구가 나가는 날로 고정한다.
@@ -53,7 +58,16 @@ def fetch_verses():
 def _telegram_post(method, data, files=None, timeout=20):
     """텔레그램 API를 호출하고 응답 JSON을 돌려준다(400 오류도 내용을 읽기 위해 raise 하지 않음)."""
     url = f"https://api.telegram.org/bot{BOT_TOKEN}/{method}"
-    resp = requests.post(url, data=data, files=files, timeout=timeout)
+    # 연결이 중간에 끊기는 일시적 오류(Connection reset 등)는 잠시 쉬었다가 최대 3번까지 다시 시도한다.
+    for attempt in range(1, 4):
+        try:
+            resp = requests.post(url, data=data, files=files, timeout=timeout)
+            break
+        except (requests.ConnectionError, requests.Timeout) as e:
+            if attempt == 3:
+                raise
+            print(f"{method} 연결 오류, {attempt * 5}초 뒤 다시 시도합니다 ({attempt}/3): {e!r}")
+            time.sleep(attempt * 5)
     try:
         return resp.json()
     except ValueError:

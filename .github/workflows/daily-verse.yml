@@ -8,7 +8,12 @@ on:
   # 그 대기열을 타지 않아 거의 즉시 실행된다.
   repository_dispatch:
     types: [send-verse]
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      only_chat_ids:
+        description: "이 방에만 다시 보내기(chat_id, 쉼표 구분). 비우면 모든 방"
+        required: false
+        default: ""
 
 jobs:
   send:
@@ -32,4 +37,5 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           GOOGLE_SHEET_ID: ${{ secrets.GOOGLE_SHEET_ID }}
           GOOGLE_SHEET_GID: ${{ secrets.GOOGLE_SHEET_GID }}
+          ONLY_CHAT_IDS: ${{ github.event.inputs.only_chat_ids }}
         run: python send_verse_scheduled.py
